@@ -1,3 +1,10 @@
+## [2.0.1](https://github.com/mikaelkaron/mercurius-auth-compose/compare/v2.0.0...v2.0.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **types:** a field of the external policy map takes a list of values ([e513c57](https://github.com/mikaelkaron/mercurius-auth-compose/commit/e513c571b48a8d1734787d65576fde79affb1c8b))
+
 # [2.0.0](https://github.com/mikaelkaron/mercurius-auth-compose/compare/v1.0.0...v2.0.0) (2026-11-17)
 
 
