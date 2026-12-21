@@ -113,8 +113,13 @@ export interface ComposedPolicy<Check> {
 }
 
 /** The external-mode policy map mercurius-auth takes as `policy`: type name →
- * field name (or `__typePolicy`) → policy value. */
-export type ComposedPolicyMap<Check> = Record<string, Record<string, ComposedPolicy<Check>>>
+ * field name (or `__typePolicy`) → a policy value, or a list of them. As with
+ * mercurius-auth, a list is enforced value by value, each on its own, so every
+ * value must grant. */
+export type ComposedPolicyMap<Check> = Record<
+  string,
+  Record<string, ComposedPolicy<Check> | readonly ComposedPolicy<Check>[]>
+>
 
 /** A field's policy resolved once into its evaluation-ready form, or the reason it
  * cannot be evaluated. Memoised per directive AST node / per policy object. */

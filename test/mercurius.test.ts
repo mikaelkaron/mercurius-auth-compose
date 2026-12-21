@@ -2,14 +2,15 @@ import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify'
 import type { ValueNode } from 'graphql'
 import mercurius, { type MercuriusContext } from 'mercurius'
 import mercuriusAuth, { type MercuriusAuthOptions } from 'mercurius-auth'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { INVALID_OPTS_CODE, INVALID_POLICY_CODE } from '../src/errors.ts'
 import {
   composedDirectiveSdl,
   createDirectiveAuth,
   createExternalAuth,
   UNAUTHORIZED_CODE,
-  type ComposedPolicy
+  type ComposedPolicy,
+  type ComposedPolicyMap
 } from '../src/mercurius.ts'
 
 // A self-contained check for the tests: a required `scope`, judged against the
@@ -256,7 +257,7 @@ describe('createDirectiveAuth', () => {
 
 describe('createExternalAuth', () => {
   const build = async (
-    policy: Record<string, Record<string, ComposedPolicy<ScopeCheck>>>,
+    policy: ComposedPolicyMap<ScopeCheck>,
     opts: Partial<Parameters<typeof createExternalAuth<ScopeCheck, string[]>>[0]> = {}
   ) => {
     const app = Fastify({ logger: false })
@@ -317,6 +318,24 @@ describe('createExternalAuth', () => {
     expect((await query(app, 'mutation { orAny }', { 'x-scopes': 'a' })).errors?.[0]?.message).toBe(
       'scope must not be empty'
     )
+  })
+
+  it('enforces every value of a list, each on its own', async () => {
+    const app = await build({
+      Mutation: { andAll: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }] }] }
+    })
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a,b' })).data?.andAll).toBe(true)
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a' })).errors).toBeTruthy()
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'b' })).errors).toBeTruthy()
+  })
+
+  it('denies a field whose list holds an invalid value, whatever the others grant', async () => {
+    const app = await build({
+      Mutation: { orAny: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'a' }], relation: 'XOR' as never }] }
+    })
+    const res = await query(app, 'mutation { orAny }', { 'x-scopes': 'a' })
+    expect(res.data?.orAny ?? null).toBeNull()
+    expect(res.errors?.[0]?.message).toBe("Invalid auth policy on orAny: relation must be either 'and' or 'or'")
   })
 
   it('denies a field whose policy has no checks', async () => {
@@ -430,6 +449,68 @@ describe('createExternalAuth: checkPolicies and options', () => {
           'Secret: checks must be an array'
       })
     )
+  })
+
+  it('names the invalid value of a list by position', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: {
+          list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }],
+          one: { checks: [{ scope: '' }] }
+        }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: INVALID_POLICY_CODE,
+        message:
+          'Invalid auth policy on opts.policy: ' +
+          'Mutation.list (policy #2): scope must not be empty; ' +
+          'Mutation.one: scope must not be empty'
+      })
+    )
+  })
+
+  it('lists every invalid value of a list, and of a type policy', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: {
+          list: [
+            { checks: [{ scope: '' }] },
+            { checks: [{ scope: 'a' }] },
+            { checks: [], relation: 'OR' as never },
+            { checks: 'a' as never }
+          ]
+        },
+        Secret: { __typePolicy: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: INVALID_POLICY_CODE,
+        message:
+          'Invalid auth policy on opts.policy: ' +
+          'Mutation.list (policy #1): scope must not be empty; ' +
+          "Mutation.list (policy #3): relation must be either 'and' or 'or'; " +
+          'Mutation.list (policy #4): checks must be an array; ' +
+          'Secret (policy #2): scope must not be empty'
+      })
+    )
+  })
+
+  it('takes a policy value or a list of them for a field, as mercurius-auth does', () => {
+    type Value = ComposedPolicyMap<ScopeCheck>[string][string]
+    expectTypeOf<ComposedPolicy<ScopeCheck>>().toExtend<Value>()
+    expectTypeOf<ComposedPolicy<ScopeCheck>[]>().toExtend<Value>()
+    expectTypeOf<readonly ComposedPolicy<ScopeCheck>[]>().toExtend<Value>()
+    expectTypeOf<ComposedPolicy<ScopeCheck>[][]>().not.toExtend<Value>()
+    expectTypeOf<string>().not.toExtend<Value>()
+  })
+
+  it('passes a list whose values all resolve', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: { list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }], relation: 'and' }] }
+      })
+    ).not.toThrow()
   })
 
   it('checks its options when it is built', () => {
