@@ -2,14 +2,15 @@ import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify'
 import type { ValueNode } from 'graphql'
 import mercurius, { type MercuriusContext } from 'mercurius'
 import mercuriusAuth, { type MercuriusAuthOptions } from 'mercurius-auth'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { INVALID_OPTS_CODE, INVALID_POLICY_CODE } from '../src/errors.ts'
 import {
   composedDirectiveSdl,
   createDirectiveAuth,
   createExternalAuth,
   UNAUTHORIZED_CODE,
-  type ComposedPolicy
+  type ComposedPolicy,
+  type ComposedPolicyMap
 } from '../src/mercurius.ts'
 
 // A self-contained check for the tests: a required `scope`, judged against the
@@ -256,7 +257,7 @@ describe('createDirectiveAuth', () => {
 
 describe('createExternalAuth', () => {
   const build = async (
-    policy: Record<string, Record<string, ComposedPolicy<ScopeCheck>>>,
+    policy: ComposedPolicyMap<ScopeCheck>,
     opts: Partial<Parameters<typeof createExternalAuth<ScopeCheck, string[]>>[0]> = {}
   ) => {
     const app = Fastify({ logger: false })
@@ -321,7 +322,7 @@ describe('createExternalAuth', () => {
 
   it('enforces every value of a list, each on its own', async () => {
     const app = await build({
-      Mutation: { andAll: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }] }] as never }
+      Mutation: { andAll: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }] }] }
     })
     expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a,b' })).data?.andAll).toBe(true)
     expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a' })).errors).toBeTruthy()
@@ -330,7 +331,7 @@ describe('createExternalAuth', () => {
 
   it('denies a field whose list holds an invalid value, whatever the others grant', async () => {
     const app = await build({
-      Mutation: { orAny: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'a' }], relation: 'XOR' as never }] as never }
+      Mutation: { orAny: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'a' }], relation: 'XOR' as never }] }
     })
     const res = await query(app, 'mutation { orAny }', { 'x-scopes': 'a' })
     expect(res.data?.orAny ?? null).toBeNull()
@@ -454,7 +455,7 @@ describe('createExternalAuth: checkPolicies and options', () => {
     expect(() =>
       checkPolicies({
         Mutation: {
-          list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] as never,
+          list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }],
           one: { checks: [{ scope: '' }] }
         }
       })
@@ -478,9 +479,9 @@ describe('createExternalAuth: checkPolicies and options', () => {
             { checks: [{ scope: 'a' }] },
             { checks: [], relation: 'OR' as never },
             { checks: 'a' as never }
-          ] as never
+          ]
         },
-        Secret: { __typePolicy: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] as never }
+        Secret: { __typePolicy: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] }
       })
     ).toThrow(
       expect.objectContaining({
@@ -495,10 +496,19 @@ describe('createExternalAuth: checkPolicies and options', () => {
     )
   })
 
+  it('takes a policy value or a list of them for a field, as mercurius-auth does', () => {
+    type Value = ComposedPolicyMap<ScopeCheck>[string][string]
+    expectTypeOf<ComposedPolicy<ScopeCheck>>().toExtend<Value>()
+    expectTypeOf<ComposedPolicy<ScopeCheck>[]>().toExtend<Value>()
+    expectTypeOf<readonly ComposedPolicy<ScopeCheck>[]>().toExtend<Value>()
+    expectTypeOf<ComposedPolicy<ScopeCheck>[][]>().not.toExtend<Value>()
+    expectTypeOf<string>().not.toExtend<Value>()
+  })
+
   it('passes a list whose values all resolve', () => {
     expect(() =>
       checkPolicies({
-        Mutation: { list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }], relation: 'and' }] as never }
+        Mutation: { list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }], relation: 'and' }] }
       })
     ).not.toThrow()
   })

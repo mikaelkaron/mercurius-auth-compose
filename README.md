@@ -85,6 +85,8 @@ app.register(mercuriusAuth, {
 })
 ```
 
+A field takes one policy value or a list of them, as it does in `mercurius-auth`: a list is enforced value by value, each on its own, so every value must grant. `ComposedPolicyMap` types the map (type name → field name, or `__typePolicy` → a value or a list of values).
+
 ## Policies that cannot be evaluated
 
 A policy that cannot be evaluated denies its field with an error saying why, instead of falling back to something else:
