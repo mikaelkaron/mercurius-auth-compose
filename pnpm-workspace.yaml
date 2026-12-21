@@ -1,0 +1,5 @@
+# npm ignores this file. It names the package at the root, which @wtf/semantic-release-npm
+# reads as the one package of the release: with no workspace it finds only packages in folders
+# below the root.
+packages:
+  - .

@@ -1,80 +1,73 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import config, { allPlugins, buildSkipFilter, stepId } from '../release.config.mjs'
+import { analyzeCommits } from '@semantic-release/commit-analyzer'
+import { describe, expect, it } from 'vitest'
+import config from '../release.config.mjs'
 
-const NPM = '@semantic-release/npm'
+/** The release type the config's analyzer reads of one commit message, as the root options reach it. */
+function releaseOf(message: string): Promise<string | null> {
+  return analyzeCommits(
+    { parserOpts: config.parserOpts },
+    {
+      cwd: process.cwd(),
+      commits: [{ hash: 'a'.repeat(40), message }],
+      logger: { log() {} }
+    }
+  )
+}
 
-afterEach(() => {
-  delete process.env.SEMREL_SKIP_STEPS
-})
-
-describe('allPlugins', () => {
-  it('is an array', () => {
-    expect(Array.isArray(allPlugins)).toBe(true)
-  })
-
-  it('contains exactly one @semantic-release/npm entry', () => {
-    const npm = allPlugins.filter((e) => Array.isArray(e) && e[0] === NPM)
-    expect(npm).toHaveLength(1)
-  })
-
-  it('includes commit-analyzer and release-notes-generator (unskippable string entries)', () => {
-    expect(allPlugins).toContain('@semantic-release/commit-analyzer')
-    expect(allPlugins).toContain('@semantic-release/release-notes-generator')
-  })
-})
-
-describe('stepId', () => {
-  it('returns the name when no suffix', () => {
-    expect(stepId(NPM)).toBe(NPM)
-  })
-
-  it('returns name:suffix when a suffix is provided', () => {
-    expect(stepId('@semantic-release/exec', 'build')).toBe('@semantic-release/exec:build')
-  })
-})
-
-describe('buildSkipFilter', () => {
-  it('keeps every entry when SEMREL_SKIP_STEPS is unset', () => {
-    delete process.env.SEMREL_SKIP_STEPS
-    expect(allPlugins.filter(buildSkipFilter())).toHaveLength(allPlugins.length)
-  })
-
-  it('excludes an entry whose stepId is in the skip set', () => {
-    process.env.SEMREL_SKIP_STEPS = NPM
-    const kept = allPlugins.filter(buildSkipFilter())
-    expect(kept.some((e) => Array.isArray(e) && e[0] === NPM)).toBe(false)
-  })
-
-  it('skips a suffixed step by its full id, leaving others', () => {
-    process.env.SEMREL_SKIP_STEPS = '@semantic-release/exec:build'
-    const kept = allPlugins.filter(buildSkipFilter())
-    expect(kept.some((e) => Array.isArray(e) && e[0] === '@semantic-release/exec')).toBe(false)
-    // the npm publish step is untouched
-    expect(kept.some((e) => Array.isArray(e) && e[0] === NPM)).toBe(true)
-  })
-
-  it('never drops the unskippable string entries', () => {
-    process.env.SEMREL_SKIP_STEPS = '@semantic-release/commit-analyzer'
-    const kept = allPlugins.filter(buildSkipFilter())
-    // string entries carry no stepId, so the filter keeps them
-    expect(kept).toContain('@semantic-release/commit-analyzer')
-  })
-})
-
-describe('default config', () => {
+describe('release config', () => {
   it('releases from main plus the prerelease branches', () => {
-    expect(config.branches).toContain('main')
     const names = config.branches.map((b) => (typeof b === 'string' ? b : b.name))
     expect(names).toEqual(expect.arrayContaining(['main', 'pre', 'alpha', 'beta', 'rc']))
   })
 
-  it('tags as v${version}', () => {
+  it('tags as v${version}, the tags of the repo so far', () => {
     expect(config.tagFormat).toBe('v${version}')
   })
 
-  it('exposes plugins as a live, filtered getter', () => {
-    expect(Array.isArray(config.plugins)).toBe(true)
-    process.env.SEMREL_SKIP_STEPS = NPM
-    expect(config.plugins.some((e) => Array.isArray(e) && e[0] === NPM)).toBe(false)
+  it('holds the whole repo in one train, of its own changelog', () => {
+    expect(config.trains[config.train]).toEqual({
+      paths: ['.'],
+      tagFormat: 'v${version}',
+      changelog: 'CHANGELOG.md'
+    })
+  })
+
+  it('wraps what reads the commits, and publishes the package with the npm ecosystem', () => {
+    const names = config.plugins.map((e) => (typeof e === 'string' ? e : e[0]))
+    expect(names).toContain('@wtf/semantic-release-npm')
+    expect(config.ecosystems).toEqual(['@wtf/semantic-release-npm/ecosystem'])
+    const wrapped = config.plugins.flatMap((e) =>
+      typeof e !== 'string' && e[0] === '@wtf/semantic-release-trains' ? [e[1].wrap] : []
+    )
+    expect(wrapped).toEqual(
+      expect.arrayContaining([
+        '@semantic-release/commit-analyzer',
+        '@semantic-release/release-notes-generator',
+        '@semantic-release/changelog',
+        '@semantic-release/github'
+      ])
+    )
+  })
+})
+
+describe('release types', () => {
+  it('reads fix as a patch and feat as a minor', async () => {
+    expect(await releaseOf('fix: a patch')).toBe('patch')
+    expect(await releaseOf('feat: a minor')).toBe('minor')
+  })
+
+  it('reads a breaking-change footer as a major', async () => {
+    expect(await releaseOf('fix: a major\n\nBREAKING CHANGE: it is')).toBe('major')
+  })
+
+  it('reads type!: as a major', async () => {
+    expect(await releaseOf('feat!: a major')).toBe('major')
+    expect(await releaseOf('fix(types)!: a major')).toBe('major')
+  })
+
+  it('releases nothing of build, ci, docs and test', async () => {
+    for (const type of ['build', 'ci', 'docs', 'test', 'chore']) {
+      expect(await releaseOf(`${type}: nothing`)).toBeNull()
+    }
   })
 })

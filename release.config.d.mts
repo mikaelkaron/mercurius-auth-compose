@@ -1,12 +1,12 @@
 export type PluginEntry = string | [string, Record<string, unknown>];
 
-export function stepId(name: string, suffix?: string): string;
-export function buildSkipFilter(): (entry: PluginEntry) => boolean;
-export declare const allPlugins: PluginEntry[];
-
 declare const config: {
-  branches: (string | { name: string; channel: string; prerelease: string })[];
+  trains: Record<string, { paths: string[]; tagFormat: string; changelog: string }>;
+  train: string;
+  ecosystems: string[];
   tagFormat: string;
-  readonly plugins: PluginEntry[];
+  branches: (string | { name: string; prerelease: boolean | string })[];
+  parserOpts: { breakingHeaderPattern: string };
+  plugins: PluginEntry[];
 };
 export default config;
