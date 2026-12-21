@@ -319,6 +319,24 @@ describe('createExternalAuth', () => {
     )
   })
 
+  it('enforces every value of a list, each on its own', async () => {
+    const app = await build({
+      Mutation: { andAll: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }] }] as never }
+    })
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a,b' })).data?.andAll).toBe(true)
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'a' })).errors).toBeTruthy()
+    expect((await query(app, 'mutation { andAll }', { 'x-scopes': 'b' })).errors).toBeTruthy()
+  })
+
+  it('denies a field whose list holds an invalid value, whatever the others grant', async () => {
+    const app = await build({
+      Mutation: { orAny: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'a' }], relation: 'XOR' as never }] as never }
+    })
+    const res = await query(app, 'mutation { orAny }', { 'x-scopes': 'a' })
+    expect(res.data?.orAny ?? null).toBeNull()
+    expect(res.errors?.[0]?.message).toBe("Invalid auth policy on orAny: relation must be either 'and' or 'or'")
+  })
+
   it('denies a field whose policy has no checks', async () => {
     const app = await build({ Mutation: { orAny: { checks: [] } } })
     expect((await query(app, 'mutation { orAny }', { 'x-scopes': 'a' })).errors).toBeTruthy()
@@ -430,6 +448,59 @@ describe('createExternalAuth: checkPolicies and options', () => {
           'Secret: checks must be an array'
       })
     )
+  })
+
+  it('names the invalid value of a list by position', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: {
+          list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] as never,
+          one: { checks: [{ scope: '' }] }
+        }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: INVALID_POLICY_CODE,
+        message:
+          'Invalid auth policy on opts.policy: ' +
+          'Mutation.list (policy #2): scope must not be empty; ' +
+          'Mutation.one: scope must not be empty'
+      })
+    )
+  })
+
+  it('lists every invalid value of a list, and of a type policy', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: {
+          list: [
+            { checks: [{ scope: '' }] },
+            { checks: [{ scope: 'a' }] },
+            { checks: [], relation: 'OR' as never },
+            { checks: 'a' as never }
+          ] as never
+        },
+        Secret: { __typePolicy: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: '' }] }] as never }
+      })
+    ).toThrow(
+      expect.objectContaining({
+        code: INVALID_POLICY_CODE,
+        message:
+          'Invalid auth policy on opts.policy: ' +
+          'Mutation.list (policy #1): scope must not be empty; ' +
+          "Mutation.list (policy #3): relation must be either 'and' or 'or'; " +
+          'Mutation.list (policy #4): checks must be an array; ' +
+          'Secret (policy #2): scope must not be empty'
+      })
+    )
+  })
+
+  it('passes a list whose values all resolve', () => {
+    expect(() =>
+      checkPolicies({
+        Mutation: { list: [{ checks: [{ scope: 'a' }] }, { checks: [{ scope: 'b' }], relation: 'and' }] as never }
+      })
+    ).not.toThrow()
   })
 
   it('checks its options when it is built', () => {
