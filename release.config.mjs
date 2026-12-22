@@ -1,67 +1,41 @@
-import { env } from "node:process";
+import { BRANCHES, BREAKING, trainTagFormat } from "@wtf/semantic-release-trains/config";
 
-// Assign a string ID to a plugin entry for use in SEMREL_SKIP_STEPS matching
-export function stepId(name, suffix) {
-  return suffix ? `${name}:${suffix}` : name;
-}
-
-// Map from plugin entry tuple to its step ID — keeps the step ID out of the
-// options object that semantic-release passes to plugin lifecycle functions
-const stepIds = new Map();
-
-// Build a filter function that removes plugins whose stepId is in SEMREL_SKIP_STEPS
-// Each pipe-separated segment is compared as an exact literal step ID
-export function buildSkipFilter() {
-  const skipPattern = env.SEMREL_SKIP_STEPS;
-  if (!skipPattern) return () => true; // keep all
-  const skipSet = new Set(skipPattern.split("|").filter(Boolean));
-  return (entry) => {
-    if (!Array.isArray(entry)) return true;
-    const id = stepIds.get(entry);
-    return !id || !skipSet.has(id);
-  };
-}
-
-// Helper: create a plugin entry and register its step ID in the Map.
-// Supports two call signatures:
-//   withId(name, suffix, options?) — registers as name:suffix
-//   withId(name, options?)        — registers as name (no suffix)
-function withId(name, suffixOrOptions, options = {}) {
-  const suffix =
-    typeof suffixOrOptions === "string" ? suffixOrOptions : undefined;
-  const opts =
-    typeof suffixOrOptions === "object" && suffixOrOptions !== null
-      ? suffixOrOptions
-      : options;
-  const entry = [name, opts];
-  stepIds.set(entry, stepId(name, suffix));
-  return entry;
-}
-
-export const allPlugins = [
-  "@semantic-release/commit-analyzer",
-  "@semantic-release/release-notes-generator",
-  withId("@semantic-release/changelog"),
-  withId("@semantic-release/exec", "build", { prepareCmd: "npm run build" }),
-  withId("@semantic-release/npm"),
-  withId("@semantic-release/git", {
-    assets: ["CHANGELOG.md", "package.json", "package-lock.json"],
-    message:
-      "chore(release): ${nextRelease.version}\n\n${nextRelease.notes}\n\n[skip ci]",
-  }),
-  withId("@semantic-release/github"),
-];
+// One train holds the whole repo. It keeps the repo's tags, `v<version>`, and its
+// changelog, CHANGELOG.md.
+const train = "mercurius-auth-compose";
+const trains = {
+  [train]: { paths: ["."], tagFormat: "v${version}", changelog: "CHANGELOG.md" },
+};
 
 export default {
-  branches: [
-    "main",
-    { name: "pre", channel: "pre", prerelease: "pre" },
-    { name: "alpha", channel: "alpha", prerelease: "alpha" },
-    { name: "beta", channel: "beta", prerelease: "beta" },
-    { name: "rc", channel: "rc", prerelease: "rc" },
+  trains,
+  train,
+  ecosystems: ["@wtf/semantic-release-npm/ecosystem"],
+  tagFormat: trainTagFormat(trains, train),
+  branches: BRANCHES,
+  // Reads `type!:` as a breaking change, with the default angular preset. Give a breaking
+  // commit a footer of its own as well.
+  ...BREAKING,
+  plugins: [
+    ["@wtf/semantic-release-trains", { wrap: "@semantic-release/commit-analyzer" }],
+    ["@wtf/semantic-release-trains", { wrap: "@semantic-release/release-notes-generator" }],
+    ["@wtf/semantic-release-trains", { wrap: "@semantic-release/changelog" }],
+    // Packs dist and smoke-tests the tarball in `prepare`, before the tag; publishes in
+    // `publish`. The version is the tag's: no file of the repo holds it.
+    ["@wtf/semantic-release-npm", { smoke: true }],
+    [
+      "@wtf/semantic-release-trains",
+      {
+        wrap: [
+          "@semantic-release/git",
+          {
+            message:
+              "chore(release): ${nextRelease.version}\n\n${nextRelease.notes}\n\n[skip ci]",
+          },
+        ],
+      },
+    ],
+    // The GitHub release of the tag; its notes name the package published.
+    ["@wtf/semantic-release-trains", { wrap: "@semantic-release/github" }],
   ],
-  tagFormat: "v${version}",
-  get plugins() {
-    return allPlugins.filter(buildSkipFilter());
-  },
 };

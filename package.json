@@ -1,6 +1,6 @@
 {
   "name": "mercurius-auth-compose",
-  "version": "2.0.1",
+  "version": "0.0.0-development",
   "description": "AND/OR composition of auth checks for mercurius-auth — the @fastify/auth-style relation combinator mercurius lacks. Ships no checks; you bring the check functions.",
   "keywords": [
     "mercurius",
@@ -62,12 +62,13 @@
   },
   "devDependencies": {
     "@semantic-release/changelog": "^6.0.3",
-    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^10.0.1",
     "@semantic-release/github": "^12.0.8",
-    "@semantic-release/npm": "^13.1.5",
     "@types/node": "^25.9.1",
     "@vitest/coverage-v8": "^4.1.10",
+    "@wtf/semantic-release-npm": "^4.0.2",
+    "@wtf/semantic-release-trains": "^11.0.2",
     "fastify": "^5.8.5",
     "graphql": "^16.0.0",
     "mercurius": "^16.9.0",
